@@ -129,12 +129,12 @@ def enable_windows_dpi_awareness():
             pass
 
 
-def get_desktop_size() -> Tuple[int, int]:
+def get_desktop_bounds() -> Tuple[int, int, int, int]:
     if IS_WINDOWS:
         u32 = ctypes.windll.user32
-        return int(u32.GetSystemMetrics(0)), int(u32.GetSystemMetrics(1))
+        return tuple(int(u32.GetSystemMetrics(metric)) for metric in (76, 77, 78, 79))
     info = pygame.display.Info()
-    return max(1280, info.current_w), max(720, info.current_h)
+    return 0, 0, max(1280, info.current_w), max(720, info.current_h)
 
 
 def get_global_cursor_pos() -> Tuple[float, float]:
@@ -157,7 +157,7 @@ def is_vk_down(vk: int) -> bool:
     return bool(ctypes.windll.user32.GetAsyncKeyState(vk) & 0x8000)
 
 
-def make_window_transparent_overlay(hwnd: int, w: int, h: int):
+def make_window_transparent_overlay(hwnd: int, x: int, y: int, w: int, h: int):
     """Applies WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW with chroma key."""
     if not IS_WINDOWS:
         return
@@ -165,7 +165,6 @@ def make_window_transparent_overlay(hwnd: int, w: int, h: int):
     GWL_EXSTYLE = -20
     WS_EX_LAYERED = 0x00080000
     WS_EX_TRANSPARENT = 0x00000020
-    WS_EX_TOPMOST = 0x00000008
     WS_EX_TOOLWINDOW = 0x00000080
     WS_EX_NOACTIVATE = 0x08000000
     LWA_COLORKEY = 0x00000001
@@ -173,11 +172,53 @@ def make_window_transparent_overlay(hwnd: int, w: int, h: int):
     SWP_SHOWWINDOW = 0x0040
     SWP_NOACTIVATE = 0x0010
 
+    # HWND_TOPMOST (-1) must be passed as a pointer-sized handle on Win64.
+    u32.SetWindowPos.argtypes = (wt.HWND, wt.HWND, ctypes.c_int, ctypes.c_int,
+                                  ctypes.c_int, ctypes.c_int, wt.UINT)
     ex_style = u32.GetWindowLongW(hwnd, GWL_EXSTYLE)
-    ex_style |= WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE
+    ex_style |= WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE
     u32.SetWindowLongW(hwnd, GWL_EXSTYLE, ex_style)
     u32.SetLayeredWindowAttributes(hwnd, wt.DWORD(CHROMA_KEY_BGR), wt.BYTE(255), wt.DWORD(LWA_COLORKEY))
-    u32.SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, int(w), int(h), SWP_SHOWWINDOW | SWP_NOACTIVATE)
+    if not u32.SetWindowPos(hwnd, HWND_TOPMOST, int(x), int(y), int(w), int(h), SWP_SHOWWINDOW | SWP_NOACTIVATE):
+        raise ctypes.WinError()
+
+
+def powershell_is_active(overlay_hwnd: int, launch_hwnd: int) -> bool:
+    """Recognize PowerShell in a console or a Windows Terminal tab."""
+    u32 = ctypes.windll.user32
+    u32.GetForegroundWindow.restype = wt.HWND
+    foreground = u32.GetForegroundWindow()
+    if not foreground or foreground == overlay_hwnd:
+        return False
+    if launch_hwnd and foreground == launch_hwnd:
+        return True
+    window_class = ctypes.create_unicode_buffer(256)
+    u32.GetClassNameW(foreground, window_class, len(window_class))
+    if window_class.value not in ("ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS"):
+        return False
+    title = ctypes.create_unicode_buffer(512)
+    u32.GetWindowTextW(foreground, title, len(title))
+    return "powershell" in title.value.lower() or "pwsh" in title.value.lower()
+
+
+def set_overlay_visible(hwnd: int, visible: bool):
+    u32 = ctypes.windll.user32
+    if bool(u32.IsWindowVisible(hwnd)) != visible:
+        u32.ShowWindow(hwnd, 4 if visible else 0)  # SW_SHOWNOACTIVATE / SW_HIDE
+
+
+def maintain_overlay(hwnd: int):
+    """Recover from minimization or a lost topmost flag without taking focus."""
+    u32 = ctypes.windll.user32
+    GWL_EXSTYLE, WS_EX_TOPMOST = -20, 0x00000008
+    HWND_TOPMOST, SW_SHOWNOACTIVATE = -1, 4
+    SWP_NOSIZE, SWP_NOMOVE, SWP_NOACTIVATE = 1, 2, 0x10
+    minimized = u32.IsIconic(hwnd)
+    if minimized:
+        u32.ShowWindow(hwnd, SW_SHOWNOACTIVATE)
+    if minimized or not (u32.GetWindowLongW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST):
+        u32.SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0,
+                         SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE)
 
 
 # ---------------------------------------------------------------------------
@@ -618,22 +659,35 @@ def parse_args():
     ap.add_argument("--hijack", action="store_true", help="Enable opt-in OS cursor grab (safe auto-release)")
     ap.add_argument("--no-sound", action="store_true", help="Start muted (disable soft procedural audio)")
     ap.add_argument("--windowed", action="store_true", help="Run in a regular dark window instead of desktop overlay")
+    ap.add_argument("--powershell-only", action="store_true", help="Show overlay only while PowerShell is the active window")
     return ap.parse_args()
 
 
 def main():
     args = parse_args()
+    launch_hwnd = 0
+    if IS_WINDOWS and args.powershell_only:
+        ctypes.windll.user32.GetForegroundWindow.restype = wt.HWND
+        launch_hwnd = ctypes.windll.user32.GetForegroundWindow()
     enable_windows_dpi_awareness()
-
-    os.environ["SDL_VIDEO_WINDOW_POS"] = "0,0"
-    pygame.init()
 
     use_overlay = IS_WINDOWS and (not args.windowed)
     if use_overlay:
-        W, H = get_desktop_size()
+        desktop_x, desktop_y, W, H = get_desktop_bounds()
+        os.environ["SDL_VIDEO_WINDOW_POS"] = f"{desktop_x},{desktop_y}"
+    else:
+        desktop_x, desktop_y = 0, 0
+        os.environ["SDL_VIDEO_WINDOW_POS"] = "0,0"
+    if use_overlay:
+        os.environ["SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS"] = "0"
+    pygame.init()
+
+    if use_overlay:
         screen = pygame.display.set_mode((W, H), pygame.NOFRAME)
         hwnd = pygame.display.get_wm_info()["window"]
-        make_window_transparent_overlay(hwnd, W, H)
+        make_window_transparent_overlay(hwnd, desktop_x, desktop_y, W, H)
+        if args.powershell_only:
+            set_overlay_visible(hwnd, False)
     else:
         W, H = 1280, 720
         screen = pygame.display.set_mode((W, H))
@@ -684,6 +738,7 @@ def main():
     VK_UP = 0x26
     VK_DOWN = 0x28
 
+    next_overlay_check = 0.0
     running = True
     while running:
         dt = min(0.05, clock.tick(60) / 1000.0)
@@ -708,6 +763,13 @@ def main():
                 elif ev.key == pygame.K_p or ev.key == pygame.K_SPACE:
                     paused = not paused
                     show_hud("PAUSED" if paused else "RESUMED")
+
+        if use_overlay and now >= next_overlay_check:
+            visible = not args.powershell_only or powershell_is_active(hwnd, launch_hwnd)
+            set_overlay_visible(hwnd, visible)
+            if visible:
+                maintain_overlay(hwnd)
+            next_overlay_check = now + 0.10
 
         # Global hotkeys (Ctrl + Shift + ...) work even when overlay is click-through!
         if IS_WINDOWS:
@@ -739,7 +801,7 @@ def main():
             hud_timer = max(0.0, hud_timer - dt)
 
         mx, my = get_global_cursor_pos() if use_overlay else pygame.mouse.get_pos()
-        mx, my = float(mx), float(my)
+        mx, my = float(mx - desktop_x), float(my - desktop_y)
 
         if not paused:
             hijack_cooldown = max(0.0, hijack_cooldown - dt)
@@ -818,7 +880,7 @@ def main():
             if hijacking and use_overlay:
                 cx = clamp(spider.x + math.cos(spider.heading) * 68.0 * spider.scale, 16.0, W - 16.0)
                 cy = clamp(spider.y + math.sin(spider.heading) * 68.0 * spider.scale, 16.0, H - 16.0)
-                set_global_cursor_pos(cx, cy)
+                set_global_cursor_pos(cx + desktop_x, cy + desktop_y)
                 last_set_cursor = (cx, cy)
                 mx, my = cx, cy
 
