@@ -1,5 +1,4 @@
 @echo off
-title Crimson ASCII IK Spider
 cd /d "%~dp0"
 
 where python >nul 2>nul
