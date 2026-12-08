@@ -6,8 +6,26 @@
 
 ![Crimson ASCII IK Spider Preview](preview.png)
 
-## Quick Start (Windows 10 / 11)
+## Easiest Way — Download `.exe` (Windows, No Python Required!)
 
+1. Open **[Releases](https://github.com/Deathmetal-1/crimson-ascii-spider/releases)** (or grab the file directly in Telegram: **https://t.me/larpmde**).
+2. Download **`CrimsonSpider.exe`**.
+3. Double-click **`CrimsonSpider.exe`** — the spider starts crawling over your desktop immediately!
+4. Press **`Ctrl + Shift + Q`** anytime to quit.
+
+> **Note:** Because this is a new open-source indie `.exe` without a paid Microsoft signing certificate, Windows SmartScreen may show *"Windows protected your PC"*. Click **More info → Run anyway**, or run directly from the open Python source code below.
+
+---
+
+## Run from Source (Python 3.9+)
+
+### Option A — Download ZIP (no Git needed)
+1. Click the green **`<> Code`** button at the top right → **`Download ZIP`**.
+2. **Extract the ZIP** into a normal folder (right-click → *Extract All...*).
+3. Make sure [Python 3.12](https://www.python.org/downloads/) is installed (check **"Add python.exe to PATH"**).
+4. Double-click **`run.bat`**.
+
+### Option B — Command Line
 ```bash
 git clone https://github.com/Deathmetal-1/crimson-ascii-spider.git
 cd crimson-ascii-spider
@@ -15,9 +33,9 @@ pip install -r requirements.txt
 python spider_ik.py
 ```
 
-Or simply **double-click `run.bat`** — it automatically creates a local `.venv`, installs `numpy` + `pygame`, and launches the transparent desktop overlay.
-
 ## Launch Options
+
+Works with both `python spider_ik.py` and `CrimsonSpider.exe`:
 
 ```bash
 python spider_ik.py                        # Default Crimson transparent overlay (safe mode)
@@ -25,7 +43,7 @@ python spider_ik.py --theme cyber          # Palettes: crimson | cyber | toxic |
 python spider_ik.py --scale 1.1 --speed 1.3 # Custom spider size & chase speed
 python spider_ik.py --hijack               # Opt-in: spider can grab & pull your cursor for 1.8s
 python spider_ik.py --no-sound             # Start muted (disable soft procedural audio)
-python spider_ik.py --windowed             # Run inside a dark standalone window (non-overlay)
+python spider_ik.py --windowed             # Run inside a dark standalone window (also works on Linux/macOS)
 ```
 
 ## Global Hotkeys
@@ -54,7 +72,7 @@ Because the overlay is 100% **click-through** (`WS_EX_TRANSPARENT`), you can kee
 
 ## Links
 
-- **Telegram (more files, live wallpapers & BLACKWALL):** https://t.me/larpmde
+- **Telegram (ready `.exe`, live wallpapers & BLACKWALL):** https://t.me/larpmde
 - **TikTok:** https://www.tiktok.com/@larpmde
 - **Signal · Space ASCII Engine:** https://github.com/Deathmetal-1/signal-space-ascii
 - **Crimson ASCII Eye:** https://github.com/Deathmetal-1/crimson-ascii-eye
